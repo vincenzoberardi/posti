@@ -72,15 +72,15 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
-// 1) Incolla qui i dati del tuo progetto Firebase (Impostazioni progetto > Le tue app > App web)
+// 1) Incolla qui i dati del tuo progetto Firebase
 const firebaseConfig = {
-  apiKey: "AIzaSyD9kAjbvePdtdnlYk1w4yN-VcBaT3JfLZM",
-  authDomain: "prenotazioni-pio.firebaseapp.com",
-  projectId: "prenotazioni-pio",
-  appId: "1:87344671591:web:2debcabc2f089b06375dc2"
+  apiKey: "INCOLLA_QUI",
+  authDomain: "INCOLLA_QUI",
+  projectId: "INCOLLA_QUI",
+  appId: "INCOLLA_QUI"
 };
-// 2) Incolla qui il tuo ID (lo trovi in fondo alla pagina, tocca "mostra"). Serve per creare ed eliminare i viaggi.
-const OWNER_UID = "pRL0z7zgKnYStW9GsucbwOmFCHJ3";
+// 2) Incolla qui il tuo ID (in fondo alla pagina, tocca "mostra")
+const OWNER_UID = "INCOLLA_QUI";
 
 const $ = id => document.getElementById(id);
 const nm = $("nm");
@@ -116,11 +116,12 @@ function start() {
         if (s) {
           d.classList.add("taken"); if (s.uid === uid) d.classList.add("me");
           const a = document.createElement("span"); a.textContent = s.name || "Occupato"; d.appendChild(a);
+          if (isOwner()) { const m = document.createElement("button"); m.className = "link"; m.textContent = "Modifica"; m.onclick = () => rename(r.id, n, s.name); d.appendChild(m); }
           if (s.uid === uid || isOwner()) { const b = document.createElement("button"); b.className = "link"; b.textContent = "Libera"; b.onclick = () => release(r.id, n); d.appendChild(b); }
         } else {
           d.classList.add("free"); d.textContent = "Posto " + n;
-          const sm = document.createElement("small"); sm.textContent = "Libero, tocca"; d.appendChild(sm);
-          d.onclick = () => take(r.id, n);
+          const sm = document.createElement("small"); sm.textContent = isOwner() ? "Aggiungi persona" : "Libero, tocca"; d.appendChild(sm);
+          d.onclick = () => isOwner() ? addManual(r.id, n) : take(r.id, n);
         }
         g.appendChild(d);
       }
@@ -156,6 +157,34 @@ function start() {
         const taken = Object.assign({}, snap.data().taken || {});
         if (!taken[n] || (taken[n].uid !== uid && !isOwner())) return;
         delete taken[n];
+        tx.update(ref, { taken });
+      });
+    } catch (e) { toast("Operazione non riuscita"); }
+  }
+
+  async function addManual(id, n) {
+    const name = (prompt("Chi occupa questo posto?") || "").trim().slice(0, 24);
+    if (!name) return;
+    try {
+      await runTransaction(db, async tx => {
+        const ref = doc(db, "rides", id), snap = await tx.get(ref);
+        const taken = Object.assign({}, snap.data().taken || {});
+        if (taken[n]) throw "preso";
+        taken[n] = { uid: "manuale", name };
+        tx.update(ref, { taken });
+      });
+    } catch (e) { toast(e === "preso" ? "Posto appena preso da un altro" : "Operazione non riuscita"); }
+  }
+
+  async function rename(id, n, old) {
+    const name = (prompt("Nuovo nome per questo posto:", old || "") || "").trim().slice(0, 24);
+    if (!name) return;
+    try {
+      await runTransaction(db, async tx => {
+        const ref = doc(db, "rides", id), snap = await tx.get(ref);
+        const taken = Object.assign({}, snap.data().taken || {});
+        if (!taken[n]) return;
+        taken[n] = Object.assign({}, taken[n], { name });
         tx.update(ref, { taken });
       });
     } catch (e) { toast("Operazione non riuscita"); }
