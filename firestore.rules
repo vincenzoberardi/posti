@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /rides/{id} {
+      // Leggono tutti gli utenti che hanno aperto l'app
+      allow read: if request.auth != null;
+      // Solo tu crei ed elimini i viaggi (sostituisci con il tuo ID)
+      allow create, delete: if request.auth != null && request.auth.uid == "INCOLLA_QUI_IL_TUO_ID";
+      // Gli amici possono modificare solo i posti prenotati
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taken']);
+    }
+  }
+}

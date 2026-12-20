@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Posti in macchina</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#22252b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Posti">
+<style>
+:root{--bg:#22252b;--card:#2c3038;--ink:#f4f2ea;--mute:#a4a79f;--line:#3d424c;--y:#f5c518;--yink:#1b1b16;--free:#1f3a2a;--freeink:#8fe0a8}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:560px;margin:0 auto;padding:16px}
+h1{font-size:26px;margin:8px 0 2px;letter-spacing:-.3px}
+.sub{color:var(--mute);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+input:focus-visible,button:focus-visible{outline:2px solid var(--y);outline-offset:2px}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 14px}
+button.p{background:var(--y);color:var(--yink);border-color:var(--y);font-weight:700}
+button.link{border:0;background:none;color:var(--mute);padding:4px 0;font-size:13px;text-decoration:underline}
+.ride h2{font-size:19px;margin:0}
+.when{color:var(--y);font-size:14px;margin:2px 0 12px}
+.seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.seat{padding:10px 8px;border-radius:8px;text-align:center;font-size:14px;min-height:60px;display:flex;flex-direction:column;justify-content:center;gap:3px;word-break:break-word;border:1px solid var(--line)}
+.seat.free{background:var(--free);color:var(--freeink);border:1px dashed var(--freeink);font-weight:600;cursor:pointer}
+.seat.taken{background:var(--bg)}
+.seat.me{border:2px solid var(--y)}
+.seat small{color:var(--mute)}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.toast{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));background:var(--y);color:var(--yink);padding:12px 14px;border-radius:10px;text-align:center;font-weight:600;z-index:5}
+.hide{display:none}
+footer{color:var(--mute);font-size:12px;text-align:center;padding:12px 0 24px}
+code{background:var(--card);padding:2px 6px;border-radius:6px;user-select:all;word-break:break-all}
+</style>
+</head>
+<body>
+<main>
+<h1>Posti in macchina</h1>
+<p class="sub">Scegli il tuo posto per la prossima uscita.</p>
+
+<div id="setup" class="card hide"><strong>Manca la configurazione di Firebase.</strong><p>Apri <code>index.html</code> e incolla i tuoi dati al posto di <code>INCOLLA_QUI</code>, come spiegato nel file LEGGIMI.md.</p></div>
+
+<div class="card">
+<label for="nm" style="margin-top:0">Il tuo nome</label>
+<input id="nm" maxlength="24" placeholder="Es. Marco" autocomplete="off">
+</div>
+
+<div id="own" class="card hide">
+<strong>Nuovo viaggio</strong>
+<label for="ti">Destinazione</label>
+<input id="ti" maxlength="50" placeholder="Es. Cinema, mare, concerto…">
+<div class="row">
+<div><label for="wh">Data e ora</label><input id="wh" type="datetime-local"></div>
+<div><label for="ns">Posti liberi</label><input id="ns" type="number" min="1" max="8" value="3"></div>
+</div>
+<p style="margin:12px 0 0"><button class="p" id="add">Crea viaggio</button></p>
+</div>
+
+<div id="list"><p class="sub">Caricamento…</p></div>
+<footer>Il tuo ID: <button class="link" id="showid">mostra</button> <code id="myid" class="hide"></code></footer>
+</main>
+<div id="toast" class="toast hide"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+// 1) Incolla qui i dati del tuo progetto Firebase (Impostazioni progetto > Le tue app > App web)
+const firebaseConfig = {
+  apiKey: "AIzaSyD9kAjbvePdtdnlYk1w4yN-VcBaT3JfLZM",
+  authDomain: "prenotazioni-pio.firebaseapp.com",
+  projectId: "prenotazioni-pio",
+  appId: "1:87344671591:web:2debcabc2f089b06375dc2"
+};
+// 2) Incolla qui il tuo ID (lo trovi in fondo alla pagina, tocca "mostra"). Serve per creare ed eliminare i viaggi.
+const OWNER_UID = "INCOLLA_QUI";
+
+const $ = id => document.getElementById(id);
+const nm = $("nm");
+try { nm.value = localStorage.getItem("nome") || ""; } catch (e) {}
+nm.addEventListener("change", () => { try { localStorage.setItem("nome", nm.value.trim()); } catch (e) {} });
+
+function toast(t) { const e = $("toast"); e.textContent = t; e.classList.remove("hide"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.add("hide"), 3000); }
+function fmt(s) { if (!s) return ""; const d = new Date(s); if (isNaN(d)) return ""; return d.toLocaleString("it-IT", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }); }
+
+if (firebaseConfig.apiKey === "INCOLLA_QUI") { $("setup").classList.remove("hide"); $("list").textContent = ""; }
+else start();
+
+function start() {
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app), db = getFirestore(app);
+  let uid = null, rides = [], pend = null;
+  const isOwner = () => uid && uid === OWNER_UID;
+
+  $("showid").onclick = () => { $("myid").textContent = uid || "…"; $("myid").classList.toggle("hide"); };
+
+  function render() {
+    const l = $("list");
+    if (!rides.length) { l.innerHTML = '<p class="sub">Nessun viaggio in programma.</p>'; return; }
+    l.textContent = "";
+    rides.forEach(r => {
+      const taken = r.taken || {};
+      const c = document.createElement("div"); c.className = "card ride";
+      const h = document.createElement("h2"); h.textContent = r.title; c.appendChild(h);
+      const w = document.createElement("div"); w.className = "when"; w.textContent = fmt(r.when); c.appendChild(w);
+      const g = document.createElement("div"); g.className = "seats";
+      for (let n = 1; n <= r.seats; n++) {
+        const s = taken[n]; const d = document.createElement("div"); d.className = "seat";
+        if (s) {
+          d.classList.add("taken"); if (s.uid === uid) d.classList.add("me");
+          const a = document.createElement("span"); a.textContent = s.name || "Occupato"; d.appendChild(a);
+          if (s.uid === uid || isOwner()) { const b = document.createElement("button"); b.className = "link"; b.textContent = "Libera"; b.onclick = () => release(r.id, n); d.appendChild(b); }
+        } else {
+          d.classList.add("free"); d.textContent = "Posto " + n;
+          const sm = document.createElement("small"); sm.textContent = "Libero, tocca"; d.appendChild(sm);
+          d.onclick = () => take(r.id, n);
+        }
+        g.appendChild(d);
+      }
+      c.appendChild(g);
+      if (isOwner()) { const b = document.createElement("button"); b.className = "link"; b.style.marginTop = "10px"; b.textContent = "Elimina viaggio"; b.onclick = () => del(r.id); c.appendChild(b); }
+      l.appendChild(c);
+    });
+  }
+
+  async function take(id, n) {
+    const name = nm.value.trim();
+    if (!name) { toast("Scrivi prima il tuo nome"); nm.focus(); return; }
+    try { localStorage.setItem("nome", name); } catch (e) {}
+    try {
+      await runTransaction(db, async tx => {
+        const ref = doc(db, "rides", id), snap = await tx.get(ref);
+        if (!snap.exists()) throw "sparito";
+        const taken = Object.assign({}, snap.data().taken || {});
+        if (taken[n]) throw "preso";
+        if (Object.values(taken).some(x => x.uid === uid)) throw "gia";
+        taken[n] = { uid, name };
+        tx.update(ref, { taken });
+      });
+    } catch (e) {
+      toast(e === "preso" ? "Posto appena preso da un altro" : e === "gia" ? "Hai già un posto in questo viaggio" : "Prenotazione non riuscita, riprova");
+    }
+  }
+
+  async function release(id, n) {
+    try {
+      await runTransaction(db, async tx => {
+        const ref = doc(db, "rides", id), snap = await tx.get(ref);
+        const taken = Object.assign({}, snap.data().taken || {});
+        if (!taken[n] || (taken[n].uid !== uid && !isOwner())) return;
+        delete taken[n];
+        tx.update(ref, { taken });
+      });
+    } catch (e) { toast("Operazione non riuscita"); }
+  }
+
+  async function del(id) {
+    if (pend !== id) { pend = id; toast("Tocca di nuovo “Elimina viaggio” per confermare"); setTimeout(() => { pend = null; }, 4000); return; }
+    pend = null;
+    try { await deleteDoc(doc(db, "rides", id)); } catch (e) { toast("Eliminazione non riuscita"); }
+  }
+
+  $("add").onclick = async () => {
+    const t = $("ti").value.trim(), w = $("wh").value, n = Math.max(1, Math.min(8, parseInt($("ns").value) || 1));
+    if (!t) { toast("Scrivi la destinazione"); return; }
+    try {
+      await setDoc(doc(db, "rides", "r" + Date.now().toString(36)), { title: t, when: w, seats: n, taken: {}, createdAt: Date.now() });
+      $("ti").value = ""; toast("Viaggio creato");
+    } catch (e) { toast("Non sono riuscito a creare il viaggio"); }
+  };
+
+  onAuthStateChanged(auth, u => {
+    if (!u) { signInAnonymously(auth).catch(() => { $("list").innerHTML = '<p class="sub">Accesso non riuscito. Controlla che l’accesso anonimo sia attivo in Firebase.</p>'; }); return; }
+    uid = u.uid;
+    $("own").classList.toggle("hide", !isOwner());
+    onSnapshot(collection(db, "rides"), q => {
+      rides = q.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => (a.when || "").localeCompare(b.when || "") || a.createdAt - b.createdAt);
+      render();
+    }, () => { $("list").innerHTML = '<p class="sub">Non riesco a leggere i viaggi. Controlla le regole di Firestore.</p>'; });
+  });
+}
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
